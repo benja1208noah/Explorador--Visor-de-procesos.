@@ -6,6 +6,7 @@ import win32process
 import configparser
 import os
 import sys
+
 # --- Configuración ---
 config = configparser.ConfigParser()
 config_path = 'config.ini'
@@ -24,6 +25,12 @@ update_interval = int(config.get('General', 'update_interval', fallback=3))
 show_system = config.get('General', 'show_system_processes', fallback='yes') == 'yes'
 
 # --- Funciones ---
+def guardar_config():
+    """Guarda el valor actualizado en config.ini"""
+    config.set('General', 'show_system_processes', 'yes' if show_system else 'no')
+    with open(config_path, 'w') as f:
+        config.write(f)
+
 def obtener_aplicaciones_visibles():
     ventanas = []
     def enum_ventanas(hwnd, _):
@@ -53,9 +60,30 @@ def listar_procesos():
         tree_apps.insert('', 'end', values=(app['pid'], app['nombre_proceso'], app['titulo_ventana']))
     
     # --- Procesos del sistema y otros ---
+    system_users = [
+        None, '',
+        'SYSTEM',
+        'NT AUTHORITY\\SYSTEM',
+        'NT AUTHORITY\\LOCAL SERVICE',
+        'NT AUTHORITY\\NETWORK SERVICE',
+        'TrustedInstaller'
+    ]
+
+    system_executables = [
+        'csrss.exe', 'wininit.exe', 'winlogon.exe',
+        'services.exe', 'lsass.exe', 'smss.exe',
+        'svchost.exe', 'explorer.exe'
+    ]
+
     for proc in psutil.process_iter(['pid', 'name', 'username', 'cpu_percent', 'memory_info']):
-        if not show_system and proc.info['username'] == 'SYSTEM':
-            continue
+        username = proc.info['username']
+
+        if not show_system:
+            if username in system_users:
+                continue
+            if proc.info['name'] in system_executables:
+                continue
+
         tree_sistema.insert('', 'end', values=(
             proc.info['pid'],
             proc.info['name'],
@@ -77,6 +105,14 @@ def terminar_proceso(treeview):
         except Exception as e:
             messagebox.showerror("Error", f"No se pudo terminar el proceso {pid}: {e}")
 
+def toggle_system_processes():
+    global show_system
+    show_system = not show_system
+    guardar_config()
+    listar_procesos()
+    btn_toggle_system.config(text="Ocultar Procesos del Sistema" if show_system else "Mostrar Procesos del Sistema")
+
+
 # --- Interfaz ---
 root = tk.Tk()
 root.title("Explorador de Procesos - Secciones")
@@ -94,6 +130,12 @@ tree_apps.pack(fill='both', expand=True, padx=10, pady=5)
 
 btn_terminar_apps = tk.Button(root, text="Terminar Aplicación", command=lambda: terminar_proceso(tree_apps))
 btn_terminar_apps.pack(pady=5)
+
+# --- Toggle para procesos del sistema ---
+btn_toggle_system = tk.Button(root,
+                              text="Ocultar Procesos del Sistema" if show_system else "Mostrar Procesos del Sistema",
+                              command=toggle_system_processes)
+btn_toggle_system.pack(pady=10)
 
 # --- Sección Procesos del Sistema ---
 lbl_sistema = tk.Label(root, text="Procesos del Sistema y Otros", font=("Arial", 12, "bold"))
